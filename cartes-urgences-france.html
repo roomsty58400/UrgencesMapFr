@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vigie Urgences France — Traitement Live Intégré</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg-dark: #14171c;
+      --panel-bg: #1e232a;
+      --border: #2e3540;
+      --text-main: #f0f4f8;
+      --text-muted: #9aa5b1;
+      --green: #22c55e;
+      --orange: #f59e0b;
+      --red: #ef4444;
+      --accent: #3b82f6;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+
+    body {
+      height: 100vh; width: 100vw; overflow: hidden;
+      background: var(--bg-dark); color: var(--text-main);
+      display: flex; flex-direction: column;
+    }
+
+    header {
+      height: 56px; background: var(--panel-bg); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 18px; gap: 12px;
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.02rem; }
+    .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .brand .dot.scanning { background: var(--orange); box-shadow: 0 0 10px var(--orange); }
+
+    .header-meta { display: flex; align-items: center; gap: 10px; font-size: 0.78rem; color: var(--text-muted); }
+    .demo-badge {
+      background: rgba(245, 158, 11, 0.15); color: var(--orange);
+      border: 1px solid rgba(245, 158, 11, 0.4); padding: 4px 10px; border-radius: 999px; font-weight: 600;
+      white-space: nowrap;
+    }
+
+    main { flex: 1; display: flex; overflow: hidden; }
+
+    aside {
+      width: 400px; background: var(--panel-bg); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; padding: 12px; gap: 9px; flex-shrink: 0;
+    }
+
+    .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .stat-card {
+      background: var(--bg-dark); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px; text-align: center; cursor: pointer;
+    }
+    .stat-card.active { border-color: var(--text-main); }
+    .stat-card .count { font-size: 1.25rem; font-weight: 700; }
+    .stat-card .label { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; }
+
+    .controls-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    input[type="text"], select {
+      flex: 1; min-width: 110px; background: var(--bg-dark); border: 1px solid var(--border);
+      color: var(--text-main); padding: 6px 8px; border-radius: 6px; font-size: 0.8rem; outline: none;
+    }
+    .btn {
+      background: var(--bg-dark); border: 1px solid var(--border); color: var(--text-main);
+      padding: 6px 9px; border-radius: 6px; font-size: 0.75rem; cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { background: #2a313b; }
+    .btn:disabled { opacity: 0.55; cursor: wait; }
+    .btn.primary { background: rgba(59, 130, 246, 0.2); border-color: var(--accent); color: #93c5fd; }
+    .btn.live { background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.6); color: #86efac; }
+
+    .dept-bar {
+      display: flex; gap: 6px; align-items: center;
+      background: var(--bg-dark); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;
+    }
+    .dept-bar select { min-width: 0; flex: 1; padding: 5px 7px; }
+
+    .live-toggle { display: flex; align-items: center; gap: 5px; font-size: 0.74rem; color: var(--text-muted); cursor: pointer; }
+
+    .hospital-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; padding-right: 3px; }
+    .hospital-item {
+      background: var(--bg-dark); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 9px; cursor: pointer; display: flex; flex-direction: column; gap: 5px;
+    }
+    .hospital-item:hover { border-color: #4b5563; }
+
+    .item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .item-name { font-size: 0.85rem; font-weight: 600; }
+    .item-city { font-size: 0.72rem; color: var(--text-muted); }
+
+    .badges { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 0.69rem; }
+    .badge { padding: 2px 6px; border-radius: 4px; border: 1px solid var(--border); color: var(--text-muted); }
+    .badge.officiel { border-color: rgba(34,197,94,0.5); color: #86efac; background: rgba(34,197,94,0.12); }
+    .badge.verifie { border-color: rgba(59,130,246,0.5); color: #93c5fd; background: rgba(59,130,246,0.12); }
+    .badge.alerte { border-color: rgba(245,158,11,0.5); color: #fcd34d; background: rgba(245,158,11,0.12); }
+
+    .led { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; margin-top: 2px; }
+    .led.green { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .led.orange { background: var(--orange); box-shadow: 0 0 8px var(--orange); }
+    .led.red { background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+    .item-controls { display: flex; gap: 4px; }
+    .status-btn {
+      flex: 1; font-size: 0.7rem; padding: 3px 0; border-radius: 4px;
+      border: 1px solid var(--border); background: transparent; color: var(--text-muted); cursor: pointer;
+    }
+    .status-btn.active-green { background: rgba(34,197,94,0.2); color: var(--green); border-color: var(--green); font-weight: 600; }
+    .status-btn.active-orange { background: rgba(245,158,11,0.2); color: var(--orange); border-color: var(--orange); font-weight: 600; }
+    .status-btn.active-red { background: rgba(239,68,68,0.2); color: var(--red); border-color: var(--red); font-weight: 600; }
+
+    .log-box {
+      height: 78px; overflow-y: auto; background: #101318; border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 8px; font-size: 0.7rem; color: var(--text-muted);
+      display: flex; flex-direction: column; gap: 3px; flex-shrink: 0;
+    }
+    .log-line b { color: var(--text-main); }
+
+    #map {
+      flex: 1; position: relative;
+      background:
+        radial-gradient(circle at 50% 45%, #1d2530 0%, #12161c 75%),
+        linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 40px 40px, 40px 40px;
+    }
+
+    .tile-notice {
+      position: absolute; bottom: 12px; right: 12px; z-index: 500;
+      background: rgba(20, 23, 28, 0.92); border: 1px solid var(--border);
+      color: var(--text-muted); font-size: 0.74rem; padding: 6px 10px; border-radius: 6px;
+      display: none;
+    }
+
+    .traffic-marker {
+      width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+    }
+    .traffic-marker.green { background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .traffic-marker.orange { background: var(--orange); box-shadow: 0 0 10px var(--orange); }
+    .traffic-marker.red { background: var(--red); box-shadow: 0 0 10px var(--red); }
+
+    footer {
+      height: 28px; background: var(--bg-dark); border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 16px; font-size: 0.72rem; color: var(--text-muted); flex-shrink: 0;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="dot" id="liveDot"></div>
+      <span>Vigie Urgences France — Live Intégré</span>
+    </div>
+    <div class="header-meta">
+      <span id="syncStatus">Prêt</span>
+      <div class="demo-badge">⚠️ Signalements live non officiels — En cas d'urgence : 15</div>
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <div class="stats-row">
+        <div class="stat-card" id="filter-green" onclick="toggleFilter('green')">
+          <div class="count" id="count-green" style="color: var(--green);">0</div>
+          <div class="label">Ouvertes</div>
+        </div>
+        <div class="stat-card" id="filter-orange" onclick="toggleFilter('orange')">
+          <div class="count" id="count-orange" style="color: var(--orange);">0</div>
+          <div class="label">Régulées (15)</div>
+        </div>
+        <div class="stat-card" id="filter-red" onclick="toggleFilter('red')">
+          <div class="count" id="count-red" style="color: var(--red);">0</div>
+          <div class="label">Fermées</div>
+        </div>
+      </div>
+
+      <div class="dept-bar">
+        <select id="deptSelect" onchange="onDeptChange()">
+          <option value="">Tous les départements (vue France)</option>
+        </select>
+        <button class="btn primary" id="osmDeptBtn" onclick="loadOsmForSelectedDept()">+ OSM Dept</button>
+      </div>
+
+      <div class="controls-row">
+        <button class="btn live" id="scanLiveBtn" onclick="runLivePipeline()">Scan Live</button>
+        <label class="live-toggle">
+          <input type="checkbox" id="autoLiveCheckbox" onchange="toggleAutoLive()" />
+          Auto 10 min
+        </label>
+        <button class="btn" onclick="syncLiveJson()">Sync JSON</button>
+        <label class="btn" style="cursor:pointer;">
+          Importer
+          <input type="file" id="jsonFileInput" accept=".json" hidden onchange="importJsonFile(event)" />
+        </label>
+        <button class="btn" onclick="exportJSON()">Exporter</button>
+      </div>
+
+      <div class="controls-row">
+        <input type="text" id="searchInput" placeholder="Ville, hôpital, source..." oninput="render()" />
+        <select id="trustFilter" onchange="render()">
+          <option value="">Fiabilité : toutes</option>
+          <option value="Officiel">Officiel</option>
+          <option value="Vérifié (croisé)">Vérifié (croisé)</option>
+          <option value="Signalement à vérifier">Signalement à vérifier</option>
+          <option value="À vérifier">À vérifier</option>
+          <option value="Manuel">Manuel</option>
+        </select>
+        <select id="basemapSelect" onchange="changeBasemap()" title="Fond de carte">
+          <option value="esri_dark">Esri Sombre</option>
+          <option value="esri_street">Esri Rues</option>
+          <option value="topo">Topo</option>
+          <option value="none">Grille</option>
+        </select>
+      </div>
+
+      <div class="hospital-list" id="hospitalList"></div>
+      <div class="log-box" id="logBox"></div>
+    </aside>
+
+    <div id="map">
+      <div class="tile-notice" id="tileNotice">Tuiles indisponibles ou bloquées : basculez sur « Grille ».</div>
+    </div>
+  </main>
+
+  <footer>
+    <span>Local-first — RGPD : aucune donnée personnelle envoyée.</span>
+    <span>Référence : <a href="https://www.sante.fr" target="_blank" rel="noopener">Santé.fr</a> · Urgences : <strong>15 / 112</strong></span>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const STORAGE_KEY = "vigie_urgences_live_integrated_v1";
+    const DEPTS_CACHE_KEY = "vigie_geo_depts_v1";
+
+    const RULES = {
+      red: ["fermeture des urgences", "urgences fermées", "urgences fermees", "accueil suspendu", "fermé cette nuit", "fermeture temporaire"],
+      orange: ["régulation", "regulation", "appel au 15", "appeler le 15", "accès régulé", "tension hospitalière", "forte affluence", "filtrage"],
+      green: ["réouverture", "reouverture", "urgences rouvertes", "fonctionnement normal", "fin de régulation"]
+    };
+
+    let departments = [];
+    let deptBoundaryLayer = null;
+    let activeFilter = null;
+    let selectedDeptCode = "";
+    let autoLiveTimer = null;
+    let isScanning = false;
+
+    let hospitals = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [
+      { id: 1, dept: "33", name: "CHU de Bordeaux — Pellegrin", city: "Bordeaux (33)", lat: 44.8300, lng: -0.6083, status: "green", note: "Accueil 24h/24.", confidence_score: 50, confidence_label: "À vérifier", sources: [] },
+      { id: 2, dept: "75", name: "AP-HP Hôpital Pitié-Salpêtrière", city: "Paris (75)", lat: 48.8384, lng: 2.3653, status: "orange", note: "Régulation / tension.", confidence_score: 50, confidence_label: "À vérifier", sources: [] },
+      { id: 3, dept: "58", name: "CH de Nevers — Pierre Bérégovoy", city: "Nevers (58)", lat: 46.9932, lng: 3.1620, status: "orange", note: "Vigilance nocturne.", confidence_score: 50, confidence_label: "À vérifier", sources: [] },
+      { id: 4, dept: "69", name: "CHU de Lyon — Édouard Herriot", city: "Lyon (69)", lat: 45.7441, lng: 4.8819, status: "green", note: "Accueil normal.", confidence_score: 50, confidence_label: "À vérifier", sources: [] },
+      { id: 5, dept: "13", name: "AP-HM Hôpital de la Timone", city: "Marseille (13)", lat: 43.2896, lng: 5.4024, status: "orange", note: "Affluence modérée.", confidence_score: 50, confidence_label: "À vérifier", sources: [] }
+    ];
+
+    const map = L.map('map').setView([46.6, 2.35], 6);
+    const tileNotice = document.getElementById('tileNotice');
+    let tileErrors = 0;
+
+    function createLayer(url, attribution, maxZoom = 18) {
+      const layer = L.tileLayer(url, { attribution, maxZoom });
+      layer.on('tileerror', () => { tileErrors++; if (tileErrors >= 4) tileNotice.style.display = 'block'; });
+      layer.on('tileload', () => { tileNotice.style.display = 'none'; });
+      return layer;
+    }
+
+    const layers = {
+      esri_dark: createLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', 'Tiles &copy; Esri', 16),
+      esri_street: createLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', 'Tiles &copy; Esri', 18),
+      topo: createLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', '&copy; OpenStreetMap &copy; OpenTopoMap', 17),
+      none: null
+    };
+    let currentBaseLayer = layers.esri_dark.addTo(map);
+
+    function changeBasemap() {
+      tileErrors = 0; tileNotice.style.display = 'none';
+      const mode = document.getElementById('basemapSelect').value;
+      if (currentBaseLayer) { map.removeLayer(currentBaseLayer); currentBaseLayer = null; }
+      if (layers[mode]) currentBaseLayer = layers[mode].addTo(map);
+    }
+
+    const markersLayer = L.layerGroup().addTo(map);
+
+    function addLog(msg) {
+      const box = document.getElementById('logBox');
+      const time = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const line = document.createElement('div');
+      line.className = 'log-line';
+      line.innerHTML = `<b>[${time}]</b> ${msg}`;
+      box.prepend(line);
+      while (box.children.length > 40) box.removeChild(box.lastChild);
+    }
+
+    function classifyText(text) {
+      const t = (text || '').toLowerCase();
+      if (RULES.red.some(k => t.includes(k))) return 'red';
+      if (RULES.orange.some(k => t.includes(k))) return 'orange';
+      if (RULES.green.some(k => t.includes(k))) return 'green';
+      return null;
+    }
+
+    async function fetchBlueskySignals(queryText) {
+      const q = encodeURIComponent(`${queryText} urgences`);
+      const url = `https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${q}&limit=12`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Bluesky HTTP ${res.status}`);
+      const data = await res.json();
+
+      const out = [];
+      for (const p of (data.posts || [])) {
+        const text = p.record?.text || '';
+        const status = classifyText(text);
+        if (!status) continue;
+        const handle = p.author?.handle || 'bluesky';
+        const isOfficial = /(ars|chu|pref|gouv|sante)/i.test(handle);
+        out.push({
+          kind: isOfficial ? 'officiel' : 'social',
+          source: `Bluesky @${handle}`,
+          title: text.slice(0, 150),
+          url: `https://bsky.app/profile/${handle}`,
+          published_at: p.record?.createdAt || new Date().toISOString(),
+          status,
+          score: isOfficial ? 85 : 30
+        });
+      }
+      return out;
+    }
+
+    function crossValidateHospital(h, newSignals) {
+      const merged = [...newSignals, ...(h.sources || [])];
+      const dedup = [];
+      const seen = new Set();
+      for (const s of merged) {
+        const key = `${s.source}|${s.title}`;
+        if (!seen.has(key)) { seen.add(key); dedup.push(s); }
+      }
+      const top = dedup.slice(0, 4);
+      if (!top.length) return h;
+
+      const totals = { red: 0, orange: 0, green: 0 };
+      const counts = { red: 0, orange: 0, green: 0 };
+      for (const s of top) {
+        if (totals[s.status] !== undefined) {
+          totals[s.status] += s.score || 30;
+          counts[s.status] += 1;
+        }
+      }
+      for (const k of Object.keys(totals)) {
+        if (counts[k] >= 2) totals[k] += 15;
+      }
+
+      const best = Object.keys(totals).reduce((a, b) => totals[a] >= totals[b] ? a : b);
+      const onlySocialRed = best === 'red' && counts.red === 1 && top.every(s => s.kind === 'social');
+
+      if (onlySocialRed) {
+        return {
+          ...h,
+          confidence_label: 'Signalement à vérifier',
+          confidence_score: 35,
+          last_checked: new Date().toISOString(),
+          sources: top
+        };
+      }
+
+      const hasOfficial = top.some(s => s.kind === 'officiel' && s.status === best);
+      const score = Math.min(100, totals[best]);
+      const label = hasOfficial ? 'Officiel' : (score >= 65 ? 'Vérifié (croisé)' : 'Signalement à vérifier');
+
+      return {
+        ...h,
+        status: best,
+        note: top[0].title,
+        confidence_score: score,
+        confidence_label: label,
+        last_checked: new Date().toISOString(),
+        sources: top
+      };
+    }
+
+    async function runLivePipeline() {
+      if (isScanning) return;
+      isScanning = true;
+      const btn = document.getElementById('scanLiveBtn');
+      const dot = document.getElementById('liveDot');
+      btn.disabled = true;
+      btn.textContent = 'Scan...';
+      dot.classList.add('scanning');
+
+      try {
+        // 1. Tente d'abord le fichier local statuts-live.json (RSS + Bluesky Python)
+        await syncLiveJson(true);
+
+        // 2. Lance le scan Bluesky direct sur le périmètre actif (max 8 requêtes pour éviter le rate-limit)
+        const targets = selectedDeptCode
+          ? hospitals.filter(h => (h.dept || '') === selectedDeptCode).slice(0, 8)
+          : hospitals.slice(0, 8);
+
+        let updatedCount = 0;
+        for (const h of targets) {
+          const cityClean = h.city.replace(/\s*\([^)]*\)/g, '').trim();
+          const signals = await fetchBlueskySignals(cityClean);
+          if (signals.length) {
+            const idx = hospitals.findIndex(x => x.id === h.id);
+            if (idx !== -1) {
+              hospitals[idx] = crossValidateHospital(hospitals[idx], signals);
+              updatedCount++;
+            }
+          }
+          await new Promise(r => setTimeout(r, 250));
+        }
+
+        save();
+        render();
+        const ts = new Date().toLocaleTimeString('fr-FR');
+        document.getElementById('syncStatus').textContent = `Live · ${ts}`;
+        addLog(`Scan Bluesky terminé : <b>${updatedCount}</b> site(s) enrichi(s).`);
+      } catch (err) {
+        addLog(`Scan live partiel : ${err.message}`);
+      } finally {
+        isScanning = false;
+        btn.disabled = false;
+        btn.textContent = 'Scan Live';
+        dot.classList.remove('scanning');
+      }
+    }
+
+    function toggleAutoLive() {
+      const checked = document.getElementById('autoLiveCheckbox').checked;
+      if (autoLiveTimer) { clearInterval(autoLiveTimer); autoLiveTimer = null; }
+      if (checked) {
+        addLog('Mode Auto 10 min activé.');
+        runLivePipeline();
+        autoLiveTimer = setInterval(runLivePipeline, 10 * 60 * 1000);
+      } else {
+        addLog('Mode Auto désactivé.');
+      }
+    }
+
+    async function loadDepartments() {
+      try {
+        const cached = localStorage.getItem(DEPTS_CACHE_KEY);
+        if (cached) departments = JSON.parse(cached);
+        else {
+          const res = await fetch('https://geo.api.gouv.fr/departements?fields=code,nom,centre');
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          departments = await res.json();
+          localStorage.setItem(DEPTS_CACHE_KEY, JSON.stringify(departments));
+        }
+        const sel = document.getElementById('deptSelect');
+        departments.sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true }));
+        for (const d of departments) {
+          const opt = document.createElement('option');
+          opt.value = d.code; opt.textContent = `${d.code} — ${d.nom}`;
+          sel.appendChild(opt);
+        }
+        addLog(`${departments.length} départements chargés.`);
+      } catch (err) {
+        addLog(`Départements hors-ligne (${err.message}).`);
+      }
+    }
+
+    async function zoomToDepartment(code) {
+      if (deptBoundaryLayer) { map.removeLayer(deptBoundaryLayer); deptBoundaryLayer = null; }
+      if (!code) { map.setView([46.6, 2.35], 6); return; }
+      try {
+        const res = await fetch(`https://geo.api.gouv.fr/departements/${encodeURIComponent(code)}?format=geojson&geometry=contour`);
+        if (res.ok) {
+          const geo = await res.json();
+          deptBoundaryLayer = L.geoJSON(geo, { style: { color: '#60a5fa', weight: 2, fillOpacity: 0.05 } }).addTo(map);
+          map.fitBounds(deptBoundaryLayer.getBounds(), { padding: [24, 24] });
+          return;
+        }
+      } catch {}
+      const d = departments.find(x => x.code === code);
+      if (d?.centre?.coordinates) map.setView([d.centre.coordinates[1], d.centre.coordinates[0]], 9);
+    }
+
+    async function onDeptChange() {
+      selectedDeptCode = document.getElementById('deptSelect').value;
+      await zoomToDepartment(selectedDeptCode);
+      render();
+    }
+
+    async function loadOsmForSelectedDept() {
+      if (!selectedDeptCode) { alert('Sélectionnez un département.'); return; }
+      const btn = document.getElementById('osmDeptBtn');
+      const old = btn.textContent;
+      btn.disabled = true; btn.textContent = 'OSM...';
+      const query = `[out:json][timeout:25];area["ISO3166-1"="FR"]["admin_level"=2]->.fr;area["ref:INSEE"="${selectedDeptCode}"](area.fr)->.dept;(nwr["amenity"="hospital"](area.dept););out center;`;
+      try {
+        const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: query });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const keys = new Set(hospitals.map(h => `${h.name.toLowerCase()}|${h.dept || ''}`));
+        let nextId = hospitals.reduce((m, h) => Math.max(m, Number(h.id) || 0), 0) + 1;
+        let added = 0;
+        for (const el of (data.elements || [])) {
+          const tags = el.tags || {};
+          const name = tags.name || tags['name:fr'];
+          const lat = el.lat ?? el.center?.lat; const lng = el.lon ?? el.center?.lon;
+          if (!name || typeof lat !== 'number' || typeof lng !== 'number') continue;
+          const key = `${name.toLowerCase()}|${selectedDeptCode}`;
+          if (keys.has(key)) continue;
+          const city = tags['addr:city'] || `Département ${selectedDeptCode}`;
+          hospitals.push({
+            id: nextId++, dept: selectedDeptCode, name, city: `${city} (${selectedDeptCode})`,
+            lat, lng, status: tags.emergency === 'yes' ? 'orange' : 'green',
+            note: 'Import OSM Overpass.', confidence_score: 25, confidence_label: 'À vérifier', sources: []
+          });
+          keys.add(key); added++;
+        }
+        save(); render();
+        addLog(`Dept <b>${selectedDeptCode}</b> : +${added} hôpitaux OSM.`);
+      } catch (err) {
+        addLog(`OSM erreur : ${err.message}`);
+      } finally {
+        btn.disabled = false; btn.textContent = old;
+      }
+    }
+
+    function statusLabel(s) { return s === 'green' ? 'Ouvert' : s === 'orange' ? 'Régulé (15)' : 'Fermé'; }
+    function badgeClass(l) { return l === 'Officiel' ? 'officiel' : (l === 'Vérifié (croisé)' || l === 'Manuel') ? 'verifie' : 'alerte'; }
+    function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(hospitals)); }
+
+    function applyPayload(data, originLabel) {
+      const list = Array.isArray(data) ? data : data.hospitals;
+      if (!Array.isArray(list)) return;
+      hospitals = list; save();
+      document.getElementById('syncStatus').textContent = `${originLabel}`;
+      render();
+      addLog(`Chargé <b>${list.length}</b> sites depuis ${originLabel}.`);
+    }
+
+    async function syncLiveJson(silent = false) {
+      try {
+        const res = await fetch(`./statuts-live.json?t=${Date.now()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        applyPayload(data, 'statuts-live.json');
+      } catch (err) {
+        if (!silent) addLog(`Sync JSON indisponible (${err.message}).`);
+      }
+    }
+
+    function importJsonFile(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try { applyPayload(JSON.parse(reader.result), file.name); }
+        catch { alert('Fichier JSON invalide.'); }
+      };
+      reader.readAsText(file);
+    }
+
+    function exportJSON() {
+      const blob = new Blob([JSON.stringify(hospitals, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'urgences-base.json'; a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function setStatus(id, status, ev) {
+      if (ev) ev.stopPropagation();
+      const h = hospitals.find(x => x.id === id);
+      if (!h) return;
+      h.status = status; h.confidence_label = 'Manuel'; h.confidence_score = 100;
+      save(); render();
+    }
+
+    function toggleFilter(status) { activeFilter = activeFilter === status ? null : status; render(); }
+
+    function render() {
+      const q = document.getElementById('searchInput').value.toLowerCase();
+      const trust = document.getElementById('trustFilter').value;
+      const scope = selectedDeptCode ? hospitals.filter(h => (h.dept || '') === selectedDeptCode) : hospitals;
+
+      document.getElementById('count-green').textContent = scope.filter(h => h.status === 'green').length;
+      document.getElementById('count-orange').textContent = scope.filter(h => h.status === 'orange').length;
+      document.getElementById('count-red').textContent = scope.filter(h => h.status === 'red').length;
+      ['green', 'orange', 'red'].forEach(c => document.getElementById(`filter-${c}`).classList.toggle('active', activeFilter === c));
+
+      const filtered = scope.filter(h => {
+        const srcText = (h.sources || []).map(s => `${s.source} ${s.title}`).join(' ').toLowerCase();
+        return `${h.name} ${h.city} ${h.note || ''} ${srcText}`.toLowerCase().includes(q)
+          && (!activeFilter || h.status === activeFilter)
+          && (!trust || h.confidence_label === trust);
+      });
+
+      const listEl = document.getElementById('hospitalList');
+      listEl.innerHTML = '';
+      markersLayer.clearLayers();
+
+      filtered.slice(0, 400).forEach(h => {
+        const label = h.confidence_label || 'À vérifier';
+        const score = h.confidence_score ?? 0;
+
+        const div = document.createElement('div');
+        div.className = 'hospital-item';
+        div.onclick = () => map.setView([h.lat, h.lng], 12);
+        div.innerHTML = `
+          <div class="item-top">
+            <div><div class="item-name">${h.name}</div><div class="item-city">${h.city}</div></div>
+            <div class="led ${h.status}"></div>
+          </div>
+          <div class="badges">
+            <span class="badge ${badgeClass(label)}">${label} (${score}/100)</span>
+            <span class="badge">${(h.sources || []).length} source(s)</span>
+          </div>
+          <div class="item-controls">
+            <button class="status-btn ${h.status === 'green' ? 'active-green' : ''}" onclick="setStatus(${h.id}, 'green', event)">Vert</button>
+            <button class="status-btn ${h.status === 'orange' ? 'active-orange' : ''}" onclick="setStatus(${h.id}, 'orange', event)">Orange</button>
+            <button class="status-btn ${h.status === 'red' ? 'active-red' : ''}" onclick="setStatus(${h.id}, 'red', event)">Rouge</button>
+          </div>
+        `;
+        listEl.appendChild(div);
+
+        const sourcesHtml = (h.sources || []).slice(0, 3).map(s => `<li><a href="${s.url}" target="_blank" rel="noopener">${s.source}</a> : ${s.title}</li>`).join('');
+        const icon = L.divIcon({ className: '', html: `<div class="traffic-marker ${h.status}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
+
+        L.marker([h.lat, h.lng], { icon })
+          .bindPopup(`
+            <strong>${h.name}</strong><br/><span>${h.city} — <b>${statusLabel(h.status)}</b></span><br/>
+            <small>Fiabilité : ${label} (${score}/100)</small>
+            ${sourcesHtml ? `<ul style="margin-top:6px; padding-left:16px; font-size:11px;">${sourcesHtml}</ul>` : `<p style="margin-top:6px; font-size:11px;">${h.note || ''}</p>`}
+          `)
+          .addTo(markersLayer);
+      });
+    }
+
+    loadDepartments();
+    render();
+    syncLiveJson(true);
+  </script>
+</body>
+</html>
